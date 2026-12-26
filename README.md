@@ -1,5 +1,11 @@
 # Souhi Transport for Nukkit-MOT
 
+> **Experimental.** On the tested MOT 1.26.60-R1 and 1.26.70 builds the
+> authenticated Transport handshake succeeds, then the server asks for a
+> second Bedrock encryption handshake. The TCP connector in Transport-WD
+> does not negotiate that stream. These builds do not reach player spawn
+> through this connector. Keep authentication and encryption enabled.
+
 `transport-nk-mot` is the Nukkit-MOT backend for Souhi's shared Transport v2 protocol. It replaces the RakNet path between WaterdogPE and Nukkit-MOT with an authenticated, encrypted TCP connection and sends Bedrock batches through MOT's normal `Network.processBatch` and `Player.handleDataPacket` pipeline.
 
 > The protocol is shared with [`transport-wd`](https://github.com/souhiac/transport-wd), [`transport-pm`](https://github.com/souhiac/transport-pm), [`transport-nk`](https://github.com/souhiac/transport-nk), and [`transport-pnx`](https://github.com/souhiac/transport-pnx). Configure the same secret key on WaterdogPE and Nukkit-MOT.
@@ -80,7 +86,8 @@ network-settings:
   use-waterdog: true
 ```
 
-Also keep `xbox-auth: true` in `server.properties`. With both settings, MOT recognizes the proxy login as authenticated. The plugin fails closed if either one is disabled.
+Also keep `xbox-auth=true` in `server.properties`. These settings are required
+for plugin startup. A successful startup alone does not establish a player session.
 
 Add the backend to WaterdogPE's `servers` map:
 
@@ -95,7 +102,7 @@ Then choose `nukkit-mot` in `listener.priorities`, or use `/server nukkit-mot`.
 ## Installation
 
 1. Build the plugin and copy `build/libs/transport-nk-mot-<version>.jar` into MOT's `plugins/` directory.
-2. Set `network-settings.use-waterdog: true` in `nukkit-mot.yml` and keep `xbox-auth: true`.
+2. Set `network-settings.use-waterdog: true` in `nukkit-mot.yml` and keep `xbox-auth=true` in `server.properties`.
 3. Start MOT once, then set the plugin's `secret-key` to the existing WaterdogPE key.
 4. Keep the TCP listener bound to a private interface, reachable only from WaterdogPE.
 5. Add the TCP server entry and matching secret key to WaterdogPE's Transport configuration, with `use-zstd: false`.

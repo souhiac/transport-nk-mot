@@ -4,13 +4,13 @@ import cn.nukkit.network.CompressionProvider;
 import cn.nukkit.utils.BinaryStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 final class TransportBatchEncoder {
     private TransportBatchEncoder() {}
 
     static void encode(List<byte[]> packets, CompressionProvider compression, int compressionLevel,
-                       int maxFrameBytes, Consumer<byte[]> output) throws Exception {
+                       int maxFrameBytes, BiConsumer<Byte, byte[]> output) throws Exception {
         List<byte[]> batch = new ArrayList<>();
         int batchBytes = 0;
         for (byte[] packet : packets) {
@@ -34,7 +34,7 @@ final class TransportBatchEncoder {
     }
 
     private static void encode(List<byte[]> packets, int start, int end, CompressionProvider compression,
-                               int compressionLevel, int maxFrameBytes, Consumer<byte[]> output) throws Exception {
+                               int compressionLevel, int maxFrameBytes, BiConsumer<Byte, byte[]> output) throws Exception {
         BinaryStream batch = new BinaryStream();
         for (int i = start; i < end; i++) {
             byte[] packet = packets.get(i);
@@ -46,10 +46,7 @@ final class TransportBatchEncoder {
         byte[] compressed = compression.compress(batch, compressionLevel);
         // The serialized ForwardPacket adds one packet id and one compression-prefix byte.
         if (compressed.length + 2 <= maxFrameBytes) {
-            byte[] payload = new byte[compressed.length + 1];
-            payload[0] = prefix;
-            System.arraycopy(compressed, 0, payload, 1, compressed.length);
-            output.accept(payload);
+            output.accept(prefix, compressed);
             return;
         }
 

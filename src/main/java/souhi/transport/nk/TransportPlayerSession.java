@@ -10,6 +10,7 @@ import cn.nukkit.network.protocol.ResourcePackClientResponsePacket;
 import cn.nukkit.network.protocol.ResourcePackStackPacket;
 import cn.nukkit.network.protocol.ResourcePacksInfoPacket;
 import cn.nukkit.network.session.NetworkPlayerSession;
+import cn.nukkit.network.session.login.NetworkSessionState;
 import com.google.common.base.Preconditions;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
@@ -39,6 +40,9 @@ public final class TransportPlayerSession extends SimpleChannelInboundHandler<By
 
     private final TransportInterface source;
     private final Channel channel;
+    // MOT advances this state as it processes network settings, login and resource packs.
+    // The interface default returns null, leaving the player in the CONNECTED phase.
+    private final NetworkSessionState state = new NetworkSessionState();
 
     private final Queue<DataPacket> inbound = new ArrayDeque<>();
     private int inboundBytes;
@@ -63,6 +67,11 @@ public final class TransportPlayerSession extends SimpleChannelInboundHandler<By
     String getDisconnectReason() { return this.disconnectReason; }
 
     @Override
+    public NetworkSessionState getState() {
+        return this.state;
+    }
+
+    @Override
     public void channelInactive(ChannelHandlerContext ctx) {
         this.stopReceiving("Channel Inactive");
         this.cancelLoginTimeout();
@@ -73,9 +82,15 @@ public final class TransportPlayerSession extends SimpleChannelInboundHandler<By
     void beginLoginTimeout(int seconds) {
         this.loginTimeout = this.channel.eventLoop().schedule(() -> {
             if (!this.ready && this.channel.isActive()) {
-                this.disconnect("Timed out waiting for the MOT login and resource-pack exchange");
+                this.disconnect(this.loginTimeoutReason());
             }
         }, seconds, TimeUnit.SECONDS);
+    }
+
+    String loginTimeoutReason() {
+        return this.state.getLogin().isAwaitingEncryptionHandshake()
+            ? "Timed out waiting for the MOT Bedrock encryption handshake"
+            : "Timed out waiting for the MOT login and resource-pack exchange";
     }
 
     private void cancelLoginTimeout() {
@@ -158,7 +173,10 @@ public final class TransportPlayerSession extends SimpleChannelInboundHandler<By
                         toBatch.clear();
                     }
 
-                    this.write(((BatchPacket) packet).payload);
+                    // Nukkit pre-compresses BatchPacket with the server codec, independently of negotiation.
+                    CompressionProvider codec = Server.getInstance().useSnappy
+                        ? CompressionProvider.SNAPPY : CompressionProvider.ZLIB_RAW;
+                    this.write(codec.getPrefix(), ((BatchPacket) packet).payload);
                 } else {
                     toBatch.add(packet);
                     // The proxy already ran the client's resource-pack exchange: answer on its behalf.
@@ -222,11 +240,6 @@ public final class TransportPlayerSession extends SimpleChannelInboundHandler<By
         CompressionProvider current = this.compression;
         TransportBatchEncoder.encode(encoded, current, Server.getInstance().networkCompressionLevel,
             this.source.maxFrameBytes(), this::write);
-    }
-
-    /** Pre-compressed payload from a BatchPacket: prefixed with the current algorithm, as upstream does. */
-    private void write(byte[] compressedPayload) {
-        this.write(this.compression.getPrefix(), compressedPayload);
     }
 
     private void write(byte prefix, byte[] compressedPayload) {
